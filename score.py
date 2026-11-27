@@ -2,8 +2,12 @@ import argparse
 import csv
 import re
 import sys
+import warnings
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
+
+# Suppress repetitive HuggingFace resume_download FutureWarnings
+warnings.filterwarnings("ignore", category=FutureWarning)
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -16,7 +20,7 @@ def normalize(word: str) -> str:
     return re.sub(r"^[^\w']+|[^\w']+$", "", word.lower()).strip()
 
 
-def score_file(model_id: str, input_csv: str, output_csv: str, batch_size: int = 32):
+def score_file(model_id: str, input_csv: str, output_csv: str, run_label: str, batch_size: int = 32):
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_ID)
@@ -47,7 +51,7 @@ def score_file(model_id: str, input_csv: str, output_csv: str, batch_size: int =
             output_ids = model.generate(
                 **inputs,
                 max_new_tokens=4,
-                do_sample=False,  # Strict greedy decoding: 100% deterministic
+                do_sample=False,
                 pad_token_id=tokenizer.eos_token_id,
             )
 
@@ -67,15 +71,24 @@ def score_file(model_id: str, input_csv: str, output_csv: str, batch_size: int =
 
     total = len(rows)
     accuracy = (correct_count / total) * 100 if total else 0.0
-    print(f"Model: {model_id} | File: {input_csv} | Score: {correct_count}/{total} ({accuracy:.2f}%) -> Saved to {output_csv}")
+
+    print("\n" + "=" * 54)
+    print(f"  {run_label}")
+    print("=" * 54)
+    print(f"  Model       : {model_id}")
+    print(f"  Dataset     : {input_csv} ({total} sentences)")
+    print(f"  Score       : {correct_count} / {total} ({accuracy:.2f}%)")
+    print(f"  Saved To    : {output_csv}")
+    print("=" * 54)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Score causal LM on sentence completion CSV.")
-    parser.add_argument("--model", type=str, default="roneneldan/TinyStories-33M", help="HuggingFace model ID or local path")
-    parser.add_argument("--input", type=str, required=True, help="Input CSV path (test.csv or truth.csv)")
-    parser.add_argument("--output", type=str, required=True, help="Output CSV path (e.g. test_run1.csv)")
-    parser.add_argument("--batch_size", type=int, default=32, help="Batch size for inference")
+    parser.add_argument("--model", type=str, default="roneneldan/TinyStories-33M")
+    parser.add_argument("--input", type=str, required=True)
+    parser.add_argument("--output", type=str, required=True)
+    parser.add_argument("--title", type=str, default="EVALUATION RUN")
+    parser.add_argument("--batch_size", type=int, default=32)
     args = parser.parse_args()
 
-    score_file(args.model, args.input, args.output, args.batch_size)
+    score_file(args.model, args.input, args.output, args.title, args.batch_size)
